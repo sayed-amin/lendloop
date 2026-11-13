@@ -1,0 +1,96 @@
+{
+  "id": "LLerrorHandler01",
+  "name": "LendLoop: error handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a7585c22-5138-599a-a761-4412a1852faa",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\n// Signs a request to Convex. The secret is read from the N8N_TO_CONVEX_SECRET\n// environment variable, so it never appears in this workflow or its export.\nfunction signedRequest(method, path, body) {\n  const secret = $env.N8N_TO_CONVEX_SECRET;\n  const base = $env.CONVEX_SITE_URL;\n  if (!secret || !base) throw new Error('N8N_TO_CONVEX_SECRET and CONVEX_SITE_URL must be set');\n  const timestamp = Math.floor(Date.now() / 1000).toString();\n  const signature = 'sha256=' + crypto.createHmac('sha256', secret)\n    .update(`${timestamp}.${method}.${path}.${body}`).digest('hex');\n  return { url: base.replace(/\\/$/, '') + path, body, timestamp, signature };\n}\n\n// Runs when any LendLoop workflow execution fails. Logs the failure and reports it to\n// Convex, where it appears on the admin page, so no run fails silently.\nconst data = $input.first().json;\nconst report = {\n  executionId: String(data.execution?.id ?? `manual-${Date.now()}`),\n  workflow: data.workflow?.name ?? 'unknown workflow',\n  node: data.execution?.lastNodeExecuted ?? undefined,\n  message: String(data.execution?.error?.message ?? 'Unknown error').slice(0, 500),\n};\nconsole.error('[LendLoop automation failure]', JSON.stringify(report));\nreturn [{ json: signedRequest('POST', '/n8n/failures', JSON.stringify(report)) }];\n"
+      },
+      "id": "c4ec36b7-2f10-5419-b770-8a61750427e3",
+      "name": "Build signed failure report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "53f86e6e-8081-57d7-88cf-b9f3e0620dbc",
+      "name": "Report failure to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Build signed failure report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build signed failure report": {
+      "main": [
+        [
+          {
+            "node": "Report failure to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {}
+}

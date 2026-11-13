@@ -1,0 +1,26 @@
+# Self-hosted n8n for LendLoop. Usage: cp n8n/.env.example n8n/.env, fill it in, then
+#   docker compose up -d
+# and import the workflows (see README).
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.35.7
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    env_file: n8n/.env
+    environment:
+      GENERIC_TIMEZONE: UTC
+      WEBHOOK_URL: http://localhost:5678/
+      N8N_SECURE_COOKIE: "false" # local http only; remove behind HTTPS
+      # The Code nodes read the two signing secrets from the environment and use
+      # Node's crypto module for HMAC. Nothing secret is stored in the workflows.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # reach a local Convex backend on the host
+
+volumes:
+  n8n_data:
